@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html>
+  <head>
+    <title>My To-Do App</title>
+    <style>
+      body {
+        font-family: Arial, sans-serif;
+        max-width: 500px;
+        margin: 40px auto;
+        padding: 0 20px;
+        background: hsl(155, 21%, 63%);
+      }
+
+      h1 {
+        font-size: 24px;
+        color: #222;
+        margin-bottom: 20px;
+      }
+
+      .input-row {
+        display: flex;
+        gap: 6px;
+        flex-wrap: wrap;
+      }
+
+      input[type="text"] {
+        flex: 1;
+        min-width: 150px;
+        padding: 10px;
+        font-size: 15px;
+        border: 1px solid #2b6f45;
+        border-radius: 6px;
+        outline: none;
+      }
+
+      input[type="date"] {
+        padding: 9px;
+        font-size: 14px;
+        border: 1px solid #2b6f45;
+        border-radius: 6px;
+        outline: none;
+      }
+
+      input:focus {
+        border-color: #538dc7;
+      }
+
+      button#add-btn {
+        padding: 10px 16px;
+        font-size: 15px;
+        background: #378ADD;
+        color: white;
+        border: none;
+        border-radius: 6px;
+        cursor: pointer;
+      }
+
+      button#add-btn:hover {
+        background: #185FA5;
+      }
+
+      ul {
+        list-style: none;
+        padding: 0;
+        margin-top: 20px;
+      }
+
+      li {
+        background: white;
+        padding: 12px 14px;
+        border-radius: 8px;
+        border: 1px solid #e0e0e0;
+        margin-bottom: 8px;
+        display: flex;
+        flex-direction: column;
+        font-size: 15px;
+        color: #333;
+      }
+
+      .task-top {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+      }
+
+      .task-text {
+        flex: 1;
+      }
+
+      .due-date {
+        font-size: 12px;
+        color: #888;
+        margin-top: 4px;
+      }
+
+      .due-date.overdue {
+        color: #e24b4a;
+        font-weight: bold;
+      }
+
+      li button.delete-btn {
+        background: transparent;
+        border: none;
+        color: #e24b4a;
+        font-size: 13px;
+        cursor: pointer;
+        margin-left: 10px;
+      }
+
+      li button.delete-btn:hover {
+        font-weight: bold;
+      }
+
+      li.done .task-text {
+        text-decoration: line-through;
+        color: #aaa;
+      }
+
+      #counter {
+        margin-top: 16px;
+        font-size: 13px;
+        color: #888;
+      }
+
+      .edit-input {
+        flex: 1;
+        font-size: 15px;
+        padding: 4px 8px;
+        border: 1px solid #378ADD;
+        border-radius: 4px;
+        outline: none;
+        font-family: Arial, sans-serif;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>My Tasks</h1>
+
+    <div class="input-row">
+      <input type="text" id="task-input" placeholder="Type a task here..." />
+      <input type="date" id="date-input" />
+      <button id="add-btn">Add Task</button>
+    </div>
+
+    <ul id="task-list"></ul>
+    <p id="counter"></p>
+
+    <script>
+      var API = 'http://127.0.0.1:5000';
+
+      function loadTasks() {
+        fetch(API + '/tasks')
+          .then(function(res) { return res.json(); })
+          .then(function(tasks) { showTasks(tasks); });
+      }
+
+      document.getElementById('add-btn').onclick = function() {
+        var taskText = document.getElementById('task-input').value.trim();
+        var dueDate = document.getElementById('date-input').value;
+        if (taskText === '') return;
+        fetch(API + '/tasks', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ text: taskText, due_date: dueDate || null })
+        }).then(function() {
+          document.getElementById('task-input').value = '';
+          document.getElementById('date-input').value = '';
+          loadTasks();
+        });
+      };
+
+      document.getElementById('task-input').onkeydown = function(e) {
+        if (e.key === 'Enter') document.getElementById('add-btn').click();
+      };
+
+      function formatDate(dateStr) {
+        var d = new Date(dateStr + 'T00:00:00');
+        return d.toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' });
+      }
+
+      function isOverdue(dateStr) {
+        if (!dateStr) return false;
+        var today = new Date();
+        today.setHours(0,0,0,0);
+        var due = new Date(dateStr + 'T00:00:00');
+        return due < today;
+      }
+
+      function showTasks(tasks) {
+        var list = document.getElementById('task-list');
+        list.innerHTML = '';
+
+        for (var i = 0; i < tasks.length; i++) {
+          var task = tasks[i];
+          var li = document.createElement('li');
+          if (task.done) li.classList.add('done');
+
+          var topRow = document.createElement('div');
+          topRow.className = 'task-top';
+
+          var span = document.createElement('span');
+          span.textContent = task.text;
+          span.className = 'task-text';
+
+          span.onclick = (function(t) {
+            return function() {
+              fetch(API + '/tasks/' + t.id, { method: 'PUT' })
+                .then(function() { loadTasks(); });
+            };
+          })(task);
+
+          span.ondblclick = (function(t, spanEl) {
+            return function(e) {
+              e.stopPropagation();
+              var input = document.createElement('input');
+              input.type = 'text';
+              input.value = t.text;
+              input.className = 'edit-input';
+              spanEl.replaceWith(input);
+              input.focus();
+
+              function saveEdit() {
+                var newText = input.value.trim();
+                if (newText === '') newText = t.text;
+                fetch(API + '/tasks/' + t.id, {
+                  method: 'PATCH',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({ text: newText })
+                }).then(function() { loadTasks(); });
+              }
+
+              input.onblur = saveEdit;
+              input.onkeydown = function(e) {
+                if (e.key === 'Enter') input.blur();
+              };
+            };
+          })(task, span);
+
+          var deleteBtn = document.createElement('button');
+          deleteBtn.textContent = 'Delete';
+          deleteBtn.className = 'delete-btn';
+          deleteBtn.onclick = (function(t) {
+            return function(e) {
+              e.stopPropagation();
+              fetch(API + '/tasks/' + t.id, { method: 'DELETE' })
+                .then(function() { loadTasks(); });
+            };
+          })(task);
+
+          topRow.appendChild(span);
+          topRow.appendChild(deleteBtn);
+          li.appendChild(topRow);
+
+          if (task.due_date) {
+            var dateLabel = document.createElement('div');
+            dateLabel.className = 'due-date' + (isOverdue(task.due_date) && !task.done ? ' overdue' : '');
+            dateLabel.textContent = (isOverdue(task.due_date) && !task.done ? 'Overdue: ' : 'Due: ') + formatDate(task.due_date);
+            li.appendChild(dateLabel);
+          }
+
+          list.appendChild(li);
+        }
+
+        var remaining = tasks.filter(function(t) { return !t.done; }).length;
+        document.getElementById('counter').textContent = tasks.length === 0
+          ? 'No tasks yet. Add something!'
+          : remaining === 0 ? 'All done! Great job!' : remaining + ' task(s) remaining';
+      }
+
+      loadTasks();
+    </script>
+  </body>
+</html>
